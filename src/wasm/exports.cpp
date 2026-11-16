@@ -220,7 +220,7 @@ uint64_t mf_read_console(uint32_t dst, uint32_t cap) {
     return n;
 }
 
-/// @brief Writes a snapshot blob into guest memory at @p dst.
+/// @brief Writes a snapshot blob to @p dst (linear-memory offset).
 /// @return Bytes written, or the needed length when @p cap is too small
 ///         (nothing is written in that case; the host retries).
 uint64_t mf_snapshot(uint32_t dst, uint32_t cap) {
@@ -228,8 +228,10 @@ uint64_t mf_snapshot(uint32_t dst, uint32_t cap) {
     if (blob.size() > cap) {
         return blob.size();
     }
-    if (!current().ram().copy_in(dst, blob)) {
-        return 0;
+    if (blob.size() != 0U && dst != 0U) {
+        // NOLINTNEXTLINE(performance-no-int-to-ptr) -- dst is a malloc'd wasm pointer
+        std::memcpy(reinterpret_cast<void*>(static_cast<std::uintptr_t>(dst)), blob.data(),
+                    static_cast<std::size_t>(blob.size()));
     }
     return blob.size();
 }
@@ -558,13 +560,12 @@ void mf_flags_set(uint32_t code) {
     current().cpu().set_flags_code(code);
 }
 
-/// @brief Restores the machine from a blob at @p src.
+/// @brief Restores the machine from a blob at @p src (linear-memory offset).
 /// @return 0 on success, else the SnapshotError ordinal + 1.
 uint32_t mf_restore(uint32_t src, uint32_t len) {
-    const auto blob = current().ram().view(src, len);
-    if (blob.size() != len) {
-        return static_cast<uint32_t>(micro_forge::kernel::SnapshotError::kTruncated) + 1U;
-    }
+    // NOLINTNEXTLINE(performance-no-int-to-ptr) -- src is a malloc'd wasm pointer
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(src));
+    const std::span<const std::uint8_t> blob{bytes, static_cast<std::size_t>(len)};
     const auto refused = current().restore(blob);
     return !refused.has_value() ? static_cast<uint32_t>(refused.error()) + 1U : 0U;
 }
