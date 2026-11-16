@@ -20,8 +20,11 @@ SOURCE = ROOT / "src/wasm"
 DEFAULT_OUT = ROOT / "build-wasm/exports.list"
 OUTPUT = pathlib.Path(os.environ.get("WASM_EXPORTS_OUT", DEFAULT_OUT))
 
-# A definition: mf_name(params) { — declarations end in ';' and never match.
-DEFINITION = re.compile(r"\b(mf_\w+)\s*\([^{};]*\)\s*(?:const\s*)?\{")
+# A definition: mf_name(params) { — declarations end in ';' and never
+# match. Parameter text may span lines but never nests parentheses, so
+# excluding them keeps doc-comment mentions ("mf_foo (0 = default)")
+# from swallowing the next real definition across lines.
+DEFINITION = re.compile(r"\b(mf_\w+)\s*\([^{};()]*\)\s*(?:const\s*)?\{")
 
 
 def scan() -> list:
