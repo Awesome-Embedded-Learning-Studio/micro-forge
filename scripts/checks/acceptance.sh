@@ -105,8 +105,11 @@ segments+=(wasm)
 if command -v node >/dev/null 2>&1 \
     && bash -c 'source tools/use-emsdk.sh >/dev/null 2>&1 && command -v emcc >/dev/null 2>&1'; then
     run_segment wasm bash -c \
-        'source tools/use-emsdk.sh >/dev/null && scripts/build-wasm.sh && \
-         node wasm/harness/selftest.mjs' || failed=1
+        'source tools/use-emsdk.sh >/dev/null && \
+         cmake -S . -B build-wasm -DMICRO_FORGE_WASM=ON -DMICRO_FORGE_MACHINE=cinux && \
+         cmake --build build-wasm -j"${JOBS}" && node wasm/harness/selftest.mjs && \
+         cmake -S . -B build-wasm-rv64 -DMICRO_FORGE_WASM=ON -DMICRO_FORGE_MACHINE=cppos-virt && \
+         cmake --build build-wasm-rv64 -j"${JOBS}" && node wasm/harness/selftest-rv64.mjs' || failed=1
 else
     echo "SKIP" >"${logs}/wasm.status"
     echo "[acceptance] wasm: SKIP (emcc or node missing)"

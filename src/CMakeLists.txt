@@ -29,6 +29,29 @@ target_include_directories(micro_forge_device_base PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 
+option(MICRO_FORGE_EMBEDDED "Freestanding-ish build: no exceptions, no RTTI" OFF)
+if(MICRO_FORGE_EMBEDDED)
+    target_compile_options(micro_forge_kernel PUBLIC -fno-exceptions -fno-rtti)
+endif()
+
+if(TARGET cppos_config_gen)
+    add_library(micro_forge_cppos
+        machines/cppos_virt.cpp
+        arch/riscv64/alu.cpp
+        arch/riscv64/compressed.cpp
+        arch/riscv64/cpu.cpp
+        arch/riscv64/memory.cpp
+        arch/riscv64/system.cpp
+    )
+    add_library(micro_forge::cppos ALIAS micro_forge_cppos)
+    set_target_properties(micro_forge_cppos PROPERTIES EXPORT_NAME cppos)
+    target_link_libraries(micro_forge_cppos PUBLIC micro_forge_device_base)
+    add_dependencies(micro_forge_cppos cppos_config_gen)
+    if(EMSCRIPTEN)
+        return()
+    endif()
+endif()
+
 # Compatibility target: existing callers still link micro_forge for the PC.
 add_library(micro_forge
     machines/x86_pc.cpp
@@ -87,6 +110,13 @@ add_library(micro_forge
 
 target_link_libraries(micro_forge PUBLIC micro_forge_device_base)
 
+# Internal headers (src/**) are PRIVATE: consumers must not include them.
+add_dependencies(micro_forge jit_templates_gen machine_config_gen)
+target_include_directories(micro_forge PRIVATE ${CMAKE_SOURCE_DIR}/src)
+if(EMSCRIPTEN)
+    return()
+endif()
+
 # This target can be linked without any PC device or x86 execution object.
 add_library(micro_forge_stm32
     machines/stm32f103.cpp
@@ -116,23 +146,3 @@ add_library(micro_forge_stm32
 add_library(micro_forge::stm32 ALIAS micro_forge_stm32)
 set_target_properties(micro_forge_stm32 PROPERTIES EXPORT_NAME stm32)
 target_link_libraries(micro_forge_stm32 PUBLIC micro_forge_device_base)
-
-# The generated headers must exist before the PC library compiles.
-add_dependencies(micro_forge jit_templates_gen machine_config_gen)
-target_include_directories(micro_forge PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/generated>
-    $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:include>
-)
-# Internal headers (src/**) are PRIVATE: consumers must not include them.
-target_include_directories(micro_forge PRIVATE ${CMAKE_SOURCE_DIR}/src)
-
-# Embedded profile: the engine already avoids exceptions and RTTI
-# internally (std::expected everywhere), so the flags mainly guard
-# against regressions and let the same sources build freestanding-ish.
-option(MICRO_FORGE_EMBEDDED "Freestanding-ish build: no exceptions, no RTTI" OFF)
-if(MICRO_FORGE_EMBEDDED)
-    foreach(target micro_forge_kernel micro_forge micro_forge_stm32)
-        target_compile_options(${target} PUBLIC -fno-exceptions -fno-rtti)
-    endforeach()
-endif()

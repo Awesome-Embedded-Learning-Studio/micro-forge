@@ -1,6 +1,5 @@
 # The wasm engine artifact, configured with the Emscripten toolchain
-# (emcmake). It links the SAME micro_forge library target the native
-# build uses — one source list, two hosts.
+# (emcmake). Each guest links its native machine library and loader.
 #
 # Native configure: cmake -S . -B build          (wasm target not built)
 # Wasm configure:   emcmake cmake -S . -B build-wasm
@@ -12,17 +11,16 @@
 #
 # (emcmake works too when the emsdk environment is already sourced.)
 #
-# Produce: build-wasm/engine.wasm — STANDALONE_WASM, no Emscripten JS
-# glue, single file. The exported linear memory is guest physical memory
-# from offset 0 (spec 5.4); engine statics and heap sit above the guest
-# window via --global-base, and the maximum is pinned at 4 GiB so guest
-# accesses inside the envelope never need explicit bounds checks.
+# Produces engine.wasm (cinux) or engine-rv64.wasm (cppos-virt).
+# Both are standalone reactors with no Emscripten JS glue.
 
 # Guest RAM comes from the machine description's [wasm] section, so the
 # CMake recipe and the C++ side cannot disagree. CMake variables are NOT
 # interpolated into the python source: the machine name travels via env,
 # keeping quotes and braces out of each other's hair.
-set(MICRO_FORGE_MACHINE "cinux" CACHE STRING "Machine description in machines/")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/machines/${MICRO_FORGE_MACHINE}.toml"
+    "${CMAKE_SOURCE_DIR}/scripts/gen/gen_wasm_exports.py")
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env
         "MICRO_FORGE_MACHINE=${MICRO_FORGE_MACHINE}"
@@ -35,9 +33,29 @@ if(NOT ram_result EQUAL 0)
 endif()
 string(STRIP "${GUEST_RAM_MB}" GUEST_RAM_MB)
 
-math(EXPR GUEST_END "${GUEST_RAM_MB} * 1024 * 1024 + 0x400000") # + LFB window
-math(EXPR GLOBAL_BASE "${GUEST_END} + 0x1000000")               # + 16 MiB margin
-math(EXPR INITIAL_MEMORY "${GLOBAL_BASE} + 0x1000000")          # + heap headroom
+if(MICRO_FORGE_MACHINE STREQUAL "cppos-virt")
+    set(ENGINE_NAME engine-rv64)
+    set(MACHINE_LIB micro_forge_cppos)
+    set(LOADER "${CMAKE_SOURCE_DIR}/example/cppos/cppos_loader.cpp")
+    set(ABI_SOURCES "${CMAKE_SOURCE_DIR}/src/wasm/cppos/exports.cpp")
+    # Physical 0x80000000 is the start of an owned RAM buffer per instance.
+    # Reserving a literal 2 GiB hole in the browser would serve no purpose.
+    set(GLOBAL_BASE 1024)
+    math(EXPR INITIAL_MEMORY "(${GUEST_RAM_MB} + 32) * 1024 * 1024")
+else()
+    set(ENGINE_NAME engine)
+    set(MACHINE_LIB micro_forge)
+    set(LOADER "${CMAKE_SOURCE_DIR}/example/cinux/cinux_loader.cpp")
+    set(ABI_SOURCES
+        ${CMAKE_SOURCE_DIR}/src/wasm/exports.cpp
+        ${CMAKE_SOURCE_DIR}/src/wasm/instance_table.cpp
+        ${CMAKE_SOURCE_DIR}/src/wasm/bridge.cpp
+        ${CMAKE_SOURCE_DIR}/src/wasm/block_runner.cpp)
+    # PC memory starts at linear offset zero, followed by LFB and a margin.
+    math(EXPR GLOBAL_BASE "${GUEST_RAM_MB} * 1024 * 1024 + 0x400000 + 0x1000000")
+    math(EXPR INITIAL_MEMORY "${GLOBAL_BASE} + 0x1000000")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ABI_SOURCES})
 
 # LTO: LLVM must see the hot loop and helpers across translation units.
 # Keep an opt-out for controlled comparisons.
@@ -51,7 +69,7 @@ set(EXPORTS_OUT "${CMAKE_BINARY_DIR}/exports.list")
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env
         "WASM_EXPORTS_OUT=${EXPORTS_OUT}"
-        "${MICRO_FORGE_PYTHON3}" "${CMAKE_SOURCE_DIR}/scripts/gen/gen_wasm_exports.py"
+        "${MICRO_FORGE_PYTHON3}" "${CMAKE_SOURCE_DIR}/scripts/gen/gen_wasm_exports.py" ${ABI_SOURCES}
     RESULT_VARIABLE exports_result
 )
 if(NOT exports_result EQUAL 0)
@@ -61,19 +79,12 @@ file(STRINGS "${EXPORTS_OUT}" EXPORT_NAMES)
 list(TRANSFORM EXPORT_NAMES PREPEND "_")
 list(JOIN EXPORT_NAMES "," EXPORTS_CSV)
 
-add_executable(mf-engine
-    ${CMAKE_SOURCE_DIR}/src/wasm/exports.cpp
-    ${CMAKE_SOURCE_DIR}/src/wasm/instance_table.cpp
-    ${CMAKE_SOURCE_DIR}/src/wasm/bridge.cpp
-    ${CMAKE_SOURCE_DIR}/src/wasm/block_runner.cpp
-    ${CMAKE_SOURCE_DIR}/example/cinux/cinux_loader.cpp
-)
-target_link_libraries(mf-engine PRIVATE micro_forge)
-# The engine links the Cinux loader shim from example/ directly; the
-# example's own targets (play) are native-only.
+add_executable(mf-engine ${ABI_SOURCES} ${LOADER})
+target_link_libraries(mf-engine PRIVATE ${MACHINE_LIB})
+target_compile_definitions(mf-engine PRIVATE GUEST_RAM_MB=${GUEST_RAM_MB})
 target_include_directories(mf-engine PRIVATE ${CMAKE_SOURCE_DIR}/example)
 set_target_properties(mf-engine PROPERTIES
-    OUTPUT_NAME "engine"
+    OUTPUT_NAME "${ENGINE_NAME}"
     SUFFIX ".wasm"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )

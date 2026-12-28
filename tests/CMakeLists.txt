@@ -173,6 +173,17 @@ target_compile_definitions(test_snapshot PRIVATE
 add_dependencies(test_snapshot bare_client_bin)
 gtest_discover_tests(test_snapshot)
 
+add_executable(test_riscv64
+    arch/riscv64/test_alu.cpp
+    arch/riscv64/test_compressed.cpp
+    arch/riscv64/test_cpu.cpp
+    machines/test_cppos_elf.cpp
+    ${CMAKE_SOURCE_DIR}/example/cppos/cppos_loader.cpp
+)
+target_include_directories(test_riscv64 PRIVATE ${CMAKE_SOURCE_DIR}/example)
+target_link_libraries(test_riscv64 PRIVATE micro_forge_cppos GTest::gtest_main)
+gtest_discover_tests(test_riscv64)
+
 # Cortex-M/STM32 tests link only the MCU machine and shared kernel, never x86.
 add_executable(test_cortex_m3
     arch/arm/cortex_m3/test_cortex_m3_lifecycle.cpp
