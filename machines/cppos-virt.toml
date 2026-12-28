@@ -1,0 +1,11 @@
+# cppos enters the supervisor directly. Firmware calls provide all I/O.
+[machine]
+ram_base = 0x80000000
+ram_mb = 128
+harts = 1
+lfb_mb = 0
+# 10 MHz timebase, 4 ns per instruction (QEMU -icount shift=2).
+instructions_per_tick = 25
+
+[wasm]
+guest_ram_mb = 128

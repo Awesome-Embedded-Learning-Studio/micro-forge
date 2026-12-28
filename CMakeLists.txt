@@ -72,13 +72,17 @@ endif()
 # target_link_libraries(<app> PRIVATE micro_forge::micro_forge).
 if(NOT EMSCRIPTEN)
 include(GNUInstallDirs)
-install(TARGETS micro_forge micro_forge_kernel micro_forge_device_base micro_forge_stm32
+install(TARGETS micro_forge micro_forge_kernel micro_forge_device_base micro_forge_stm32 micro_forge_cppos
     EXPORT micro_forgeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 install(DIRECTORY include/micro_forge
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    PATTERN "generated" EXCLUDE
+)
+install(DIRECTORY "${CMAKE_BINARY_DIR}/generated/micro_forge"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 install(EXPORT micro_forgeTargets

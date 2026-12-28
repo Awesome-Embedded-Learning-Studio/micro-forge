@@ -35,6 +35,27 @@ function(micro_forge_generated_header)
     )
 endfunction()
 
+set(MICRO_FORGE_MACHINE "cinux" CACHE STRING "Wasm machine description in machines/")
+set_property(CACHE MICRO_FORGE_MACHINE PROPERTY STRINGS cinux cppos-virt)
+if(NOT MICRO_FORGE_MACHINE MATCHES "^(cinux|cppos-virt)$")
+    message(FATAL_ERROR "Unknown machine: ${MICRO_FORGE_MACHINE}")
+endif()
+
+# Native builds expose both libraries. Wasm includes only the selected guest.
+set(MF_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated/micro_forge/generated")
+if(NOT EMSCRIPTEN OR MICRO_FORGE_MACHINE STREQUAL "cppos-virt")
+    micro_forge_generated_header(
+        NAME cppos_config_gen
+        SCRIPT scripts/gen/gen_machine_config.py
+        OUT "${MF_GENERATED_DIR}/cppos_config_generated.hpp"
+        ENV "MICRO_FORGE_MACHINE=cppos-virt"
+            "MACHINE_CONFIG_OUT=${MF_GENERATED_DIR}/cppos_config_generated.hpp"
+    )
+endif()
+if(EMSCRIPTEN AND MICRO_FORGE_MACHINE STREQUAL "cppos-virt")
+    return()
+endif()
+
 # JIT templates: the assembler owns every hole offset (see the script).
 micro_forge_generated_header(
     NAME jit_templates_gen
@@ -43,12 +64,10 @@ micro_forge_generated_header(
     ENV "JIT_TEMPLATES_OUT=${CMAKE_BINARY_DIR}/generated/micro_forge/jit/jit_templates_generated.hpp"
 )
 
-# Machine description: MICRO_FORGE_MACHINE selects machines/<name>.toml.
-set(MICRO_FORGE_MACHINE "cinux" CACHE STRING "Machine description in machines/")
 micro_forge_generated_header(
     NAME machine_config_gen
     SCRIPT scripts/gen/gen_machine_config.py
-    OUT "${CMAKE_CURRENT_SOURCE_DIR}/include/micro_forge/generated/machine_config_generated.hpp"
-    ENV "MICRO_FORGE_MACHINE=${MICRO_FORGE_MACHINE}"
-        "MACHINE_CONFIG_OUT=${CMAKE_CURRENT_SOURCE_DIR}/include/micro_forge/generated/machine_config_generated.hpp"
+    OUT "${MF_GENERATED_DIR}/machine_config_generated.hpp"
+    ENV "MICRO_FORGE_MACHINE=cinux"
+        "MACHINE_CONFIG_OUT=${MF_GENERATED_DIR}/machine_config_generated.hpp"
 )
